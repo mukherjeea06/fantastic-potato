@@ -328,11 +328,12 @@ fail:
 uint64
 sys_open(void)
 {
-  char path[MAXPATH];
+  char path[MAXPATH]; //given a path to a file
   int fd, omode;
   struct file *f;
   struct inode *ip;
   int n;
+  char target[MAXPATH]; //add for symlink
 
   argint(1, &omode);
   if ((n = argstr(0, path, MAXPATH)) < 0)
@@ -340,32 +341,50 @@ sys_open(void)
 
   begin_op();
 
-  if (omode & O_CREATE) {
+  if (omode & O_CREATE) { //creating a file
     ip = create(path, T_FILE, 0, 0);
     if (ip == 0) {
       end_op();
       return -1;
     }
-  } else {
-    if ((ip = namei(path)) == 0) {
+  } else { //we are not creating a file
+    if ((ip = namei(path)) == 0) { //namei(path) retrives the inode at the path
       end_op();
       return -1;
     }
-    ilock(ip);
-    if (ip->type == T_DIR && omode != O_RDONLY) {
+    ilock(ip); //lock the inode for its use
+
+    //symlink!!
+    if(ip->type == T_SYMLINK){
+       n = readi(ip, 0, (uint64)target, 0, sizeof(target)); // read the inode to get the path
+       if(n < 0){
+         iunlockput(ip);
+         end_op();
+         return -1;
+       }
+       target[n] = '\0'; // make sure it is null terminated
+       iunlockput(ip);
+
+       if ((ip = namei(target))==0) { // go get the inode
+         end_op();
+         return -1;
+       }
+       ilock(ip);  //<-- lock the new inode so we can use it
+    }
+    if (ip->type == T_DIR && omode != O_RDONLY) { //made sure directories were not Read Only 
       iunlockput(ip);
       end_op();
       return -1;
     }
   }
-
+  //AT THIS POINT: locked an inode ip and would like to open the file with data
   if (ip->type == T_DEVICE && (ip->major < 0 || ip->major >= NDEV)) {
     iunlockput(ip);
     end_op();
     return -1;
   }
 
-  if ((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0) {
+  if ((f = filealloc()) == 0 || (fd = fdalloc(f)) < 0) { //try to allocate a file descriptor
     if (f)
       fileclose(f);
     iunlockput(ip);
@@ -373,14 +392,14 @@ sys_open(void)
     return -1;
   }
 
-  if (ip->type == T_DEVICE) {
+  if (ip->type == T_DEVICE) { //setting the file type: add symlink
     f->type = FD_DEVICE;
     f->major = ip->major;
   } else {
     f->type = FD_INODE;
     f->off = 0;
   }
-  f->ip = ip;
+  f->ip = ip; //the open file has the pointer to the inode and data
   f->readable = !(omode & O_WRONLY);
   f->writable = (omode & O_WRONLY) || (omode & O_RDWR);
 
@@ -393,6 +412,37 @@ sys_open(void)
 
   return fd;
 }
+
+//added syscall for symlink
+uint64 sys_symlink(void)
+{
+  char target[MAXPATH];
+  char path[MAXPATH];
+  struct inode *ip;
+  if(argstr(0, target, MAXPATH) < 0)
+    return -1;
+  if(argstr(1, path, MAXPATH) < 0)
+    return -1;
+  begin_op();
+  if((ip = create(path, T_SYMLINK, 0, 0)) == 0)
+  {
+    end_op();
+    return -1;
+  }
+  // Store target pathname in the symlink inode plus a terminating null.
+  if(writei(ip, 0, (uint64)target, 0, strlen(target) + 1) != strlen(target)+1)
+  {
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+
+  iunlockput(ip);
+  end_op();
+
+  return 0;
+}
+
 
 uint64
 sys_mkdir(void)
