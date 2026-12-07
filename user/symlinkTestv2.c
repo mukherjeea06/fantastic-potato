@@ -136,12 +136,41 @@ test_dangling(void)
   printf("PASS\n");
 }
 
+void
+test_circular_chain(void)
+{
+  // char buffer[10];
+  printf("test_circular_chain: A->B->A: ");
+
+  // unlink("target");
+  unlink("A");
+  unlink("B");
+
+  // writefile("target", "x");
+
+  symlink("B", "A");
+  symlink("A", "B");
+
+  int fd = open("A", 0);
+
+  if(fd >= 0){
+    printf("FAIL (expected error in circular symlink - prevent terminal from hanging)\n");
+    close(fd);
+    exit(1);
+  }
+  // close(fd);
+  printf("PASS\n");
+}
+
+
+
 int main(void)
 {
   test_single_link();
   test_two_link_chain();
   test_long_chain();
   test_dangling();
+  test_circular_chain();
 
   printf("TESTS COMPLETE\n");
   exit(0);

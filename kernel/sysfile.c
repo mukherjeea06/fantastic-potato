@@ -352,11 +352,20 @@ sys_open(void)
       end_op();
       return -1;
     }
+   
+    int links = 0;
     ilock(ip); //lock the inode for its use
 
     //symlink!!
-    if(ip->type == T_SYMLINK){
-       n = readi(ip, 0, (uint64)target, 0, sizeof(target)); // read the inode to get the path
+    while(ip->type == T_SYMLINK){
+      if (links++ > 10){ //because who would chain 10 symlinks together
+        iunlockput(ip);
+        end_op();
+        return -1;
+      } 
+      
+      
+      n = readi(ip, 0, (uint64)target, 0, sizeof(target)); // read the inode to get the path
        if(n < 0){
          iunlockput(ip);
          end_op();
