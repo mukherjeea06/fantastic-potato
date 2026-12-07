@@ -355,7 +355,7 @@ sys_open(void)
     ilock(ip); //lock the inode for its use
 
     //symlink!!
-    if(ip->type == T_SYMLINK){
+    while(ip->type == T_SYMLINK){
        n = readi(ip, 0, (uint64)target, 0, sizeof(target)); // read the inode to get the path
        if(n < 0){
          iunlockput(ip);
